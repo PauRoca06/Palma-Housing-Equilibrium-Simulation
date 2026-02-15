@@ -14,6 +14,15 @@ if not os.path.exists("visa_ledger.json"):
     for key in keys_to_reset:
         if key in st.session_state:
             del st.session_state[key]
+    # Reset active params on full reset
+    if 'active_tax' in st.session_state: del st.session_state['active_tax']
+    if 'active_subsidy' in st.session_state: del st.session_state['active_subsidy']
+
+# --- 🔄 Initialize Active Session State (THE FIX) ---
+if 'active_tax' not in st.session_state:
+    st.session_state['active_tax'] = 0
+if 'active_subsidy' not in st.session_state:
+    st.session_state['active_subsidy'] = 0
 
 # --- 🔄 Initialize Baseline ---
 if 'baseline_data' not in st.session_state:
@@ -36,16 +45,25 @@ st.markdown("### Autonomous Multi-Agent Governance System")
 
 # --- 🛠️ SIDEBAR ---
 st.sidebar.header("🏛️ Policy Controls")
-tax = st.sidebar.slider("Expat Luxury Tax (%)", 0, 100, 0, help="Reduces purchasing power of foreign buyers.")
-subsidy = st.sidebar.slider("Visa Monthly Voucher (€)", 0, 500, 0, help="Direct aid sent to local residents via Visa agents.")
 
-# MANUAL TRIGGER
+# [CHANGED] Sliders now write to temporary 'selected' variables
+selected_tax = st.sidebar.slider("Expat Luxury Tax (%)", 0, 100, 0, help="Reduces purchasing power of foreign buyers.")
+selected_subsidy = st.sidebar.slider("Visa Monthly Voucher (€)", 0, 500, 0, help="Direct aid sent to local residents via Visa agents.")
+
+# [CHANGED] Button now commits the selected values to the active state
 if st.sidebar.button("▶️ Run Policy Simulation"):
-    st.session_state['policy_data'] = run_auction(1-(tax/100), subsidy)
+    st.session_state['active_tax'] = selected_tax
+    st.session_state['active_subsidy'] = selected_subsidy
+    st.session_state['policy_data'] = run_auction(1-(st.session_state['active_tax']/100), st.session_state['active_subsidy'])
+    st.toast("Agents Authorized! Stabilizing market...", icon="🤖")
 
-# AUTO-UPDATE TRIGGER
+# AUTO-UPDATE TRIGGER (Uses ACTIVE values only)
 if len(ledger) > 0:
-    st.session_state['policy_data'] = run_auction(1-(tax/100), subsidy)
+    st.session_state['policy_data'] = run_auction(1-(st.session_state['active_tax']/100), st.session_state['active_subsidy'])
+
+# Ensure policy_data exists if not yet run
+if 'policy_data' not in st.session_state:
+    st.session_state['policy_data'] = run_auction(1-(st.session_state['active_tax']/100), st.session_state['active_subsidy'])
 
 st.sidebar.divider()
 st.sidebar.subheader("🤖 Agent Live Feed")
@@ -70,6 +88,9 @@ else:
 
 # --- 📊 HERO METRICS ---
 p_data = st.session_state.get('policy_data', st.session_state['baseline_data'])
+# [CRITICAL] Ensure subsidy is injected into data for map logic
+p_data['subsidy'] = st.session_state['active_subsidy']
+
 current_displaced = p_data['priced_out']
 
 # Status Banner
@@ -119,7 +140,6 @@ def get_map(sim_data):
     
     # 3. Determine "Saved" Status (The Hero Layer)
     # Logic: If the subsidy > 0 AND the unit is now affordable, mark it as SAVED.
-    # We ignore the baseline comparison to ensure dots turn Cyan immediately.
     df['is_saved'] = (sim_subsidy > 0) & (df['effective_rent'] <= CRISIS_THRESHOLD) & (df['market_rent'] > CRISIS_THRESHOLD)
 
     # 4. Color Logic (Priority: Cyan > Green > Red)
