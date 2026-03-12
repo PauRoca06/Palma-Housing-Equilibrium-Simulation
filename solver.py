@@ -3,14 +3,14 @@ import numpy as np
 import copy
 import os
 
-def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0):
+def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0, write_to_disk=True):
     try:
         with open("population.json", "r") as f: 
             data = json.load(f)
     except FileNotFoundError:
         return None
 
-    # --- 🤖 AGENT FEEDBACK LOOP & ENTROPY ---
+    # --- 🤖 AGENT FEEDBACK LOOP ---
     agent_impact_bonus = 0
     ledger_file = "visa_ledger.json"
     settlement_count = 0
@@ -20,7 +20,6 @@ def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0):
             with open(ledger_file, "r") as f:
                 ledger = json.load(f)
                 settlement_count = len(ledger)
-                # Gradual impact: 1 batch doesn't solve everything instantly
                 agent_impact_bonus = settlement_count * 4.5 
         except:
             agent_impact_bonus = 0
@@ -30,7 +29,7 @@ def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0):
     zones = list(set(u["zone"] for u in units))
     prices = {z: 1.0 for z in zones}
     
-    # Market Heartbeat: Small random fluctuations to make the line 'alive'
+    # CS109: Market Volatility (Uniform Random Variable)
     volatility = np.random.uniform(0.99, 1.01)
     
     for iteration in range(150):
@@ -38,21 +37,21 @@ def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0):
         for u in units: supply[u["zone"]] += 1
 
         for t in tenants:
-            # Policy + Agent Bonus * Volatility
             budget = (t["monthly_budget"] + (subsidy_amount if t["type"] == "Local" else 0) + agent_impact_bonus) * volatility
             if t["type"] == "Expat": budget *= expat_tax_multiplier
             
             best_util, chosen_zone = -1, None
             for z in zones:
                 base_price = next((u["market_price"] for u in units if u["zone"] == z), 1000)
-                
-                # --- 📈 LANDLORD REACTION ---
-                # Landlords sense the liquidity and raise base prices slightly (0.15% per batch)
                 rent_pressure = 1.0 + (settlement_count * 0.0015)
                 current_p = base_price * prices[z] * rent_pressure
                 
                 if current_p <= budget:
-                    util = (budget - current_p) / budget
+                    # Epsilon (Gaussian Random Variable) for human irrationality
+                    # epsilon ~ N(0, 0.05^2)
+                    epsilon = np.random.normal(0, 0.05) 
+                    util = ((budget - current_p) / budget) + epsilon
+                    
                     if util > best_util: best_util, chosen_zone = util, z
             
             if chosen_zone: 
@@ -63,7 +62,6 @@ def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0):
             prices[z] += 0.05 * ((demand[z] - supply[z]) / supply[z])
             prices[z] = max(0.85, prices[z])
 
-    # Add minor random churn (+/- 3 families) for visual realism
     priced_out = max(0, priced_out + np.random.randint(-3, 4))
 
     results = {
@@ -74,7 +72,22 @@ def run_auction(expat_tax_multiplier=1.0, subsidy_amount=0):
         "agent_impact_bonus": agent_impact_bonus
     }
 
-    with open("results.json", "w") as f:
-        json.dump(results, f)
+    if write_to_disk:
+        with open("results.json", "w") as f:
+            json.dump(results, f)
 
     return results
+
+# Monte Carlo wrapper
+def run_monte_carlo(expat_tax=1.0, subsidy=0, iterations=30):
+    """Runs the stochastic Walrasian auction N times to find the Expected Value and Variance."""
+    displacement_results = []
+    for _ in range(iterations):
+        res = run_auction(expat_tax_multiplier=expat_tax, subsidy_amount=subsidy, write_to_disk=False)
+        displacement_results.append(res['priced_out'])
+    
+    return {
+        "expected_value": np.mean(displacement_results),
+        "variance": np.var(displacement_results),
+        "distribution": displacement_results
+    }
